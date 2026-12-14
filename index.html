@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZINC</title>
+<link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div id="levels"></div>
+    <div id="scores"></div>
+    <div id="actions">
+      <button id="mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="currentColor"/><path class="waves" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 6L4.5 10.5 9 15M4.5 10.5H14a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="reset"><svg viewBox="0 0 24 24"><path d="M6 7h12M10 7V5h4v2M7.5 7l.8 12h7.4l.8-12M10.5 10.5v5.5M13.500 10.5v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="next"><svg viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z" fill="currentColor"/></svg></button>
+    </div>
+  </header>
+  <main id="stage">
+    <div id="tools"></div>
+    <div id="column">
+      <div id="bench"><canvas id="filings"></canvas><canvas id="overlay"></canvas></div>
+      <canvas id="strip"></canvas>
+    </div>
+  </main>
+</div>
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

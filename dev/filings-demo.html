@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZINC: iron filings demo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #120c08; overflow: hidden; }
+  #bench { position: absolute; left: 50%; top: 0; transform: translateX(-50%);
+           width: min(100vw, 150vh); aspect-ratio: 3 / 2; }
+  #bench canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; left: 10px; bottom: 8px; font: 12px/1.4 ui-monospace, monospace;
+         color: #c9b48a; opacity: 0.8; white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="bench"><canvas id="filings"></canvas><canvas id="over"></canvas></div>
+<div id="hud"></div>
+<script type="module">
+// Standalone look test for src/ui/filings.js with synthetic fields.
+//   keys 1/2/3 (or a/b/c): scene      space: pause      o: overlay on/off
+//   ?scene=a|b|c  &t=<seconds> (freezes time)  &overlay=0  &hud=0  &bench=1
+import { createFilings } from '../src/ui/filings.js';
+
+const q = new URLSearchParams(location.search);
+const COLS = 96, ROWS = 64;
+const W = 0.60, H = 0.40;            // bench, metres
+const EARTH = 1.8e-5;                // tesla, pointing up the screen (north)
+const MU0_2PI = 2e-7;
+const MU0_4PI = 1e-7;
+
+let scene = { 1: 'a', 2: 'b', 3: 'c' }[q.get('scene')] || q.get('scene') || 'a';
+const frozen = q.has('t') ? parseFloat(q.get('t')) : null;
+let overlay = q.get('overlay') !== '0';
+let paused = false;
+
+const canvas = document.getElementById('filings');
+const over = document.getElementById('over');
+const hud = document.getElementById('hud');
+if (q.get('hud') === '0') hud.style.display = 'none';
+const filings = createFilings(canvas);
+const bx = new Float32Array(COLS * ROWS);
+const by = new Float32Array(COLS * ROWS);
+
+// A long straight wire through the bench at (x0, y0) carrying I amperes
+// towards the viewer: B circles anticlockwise, |B| = mu0 I / (2 pi r).
+function addWire(x0, y0, I) {
+  const rmin2 = 0.003 * 0.003;
+  for (let j = 0; j < ROWS; j++) {
+    const y = (j + 0.5) * H / ROWS - y0;
+    for (let i = 0; i < COLS; i++) {
+      const x = (i + 0.5) * W / COLS - x0;
+      const k = MU0_2PI * I / Math.max(x * x + y * y, rmin2);
+      bx[i + COLS * j] += -y * k;
+      by[i + COLS * j] += x * k;
+    }
+  }
+}
+
+// A point pole of strength p (A m): B = (mu0 / 4 pi) p r / r^3.
+function addPole(x0, y0, p) {
+  const rmin = 0.004;
+  for (let j = 0; j < ROWS; j++) {
+    const y = (j + 0.5) * H / ROWS - y0;
+    for (let i = 0; i < COLS; i++) {
+      const x = (i + 0.5) * W / COLS - x0;
+      const r = Math.max(Math.hypot(x, y), rmin);
+      const k = MU0_4PI * p / (r * r * r);
+      bx[i + COLS * j] += x * k;
+      by[i + COLS * j] += y * k;
+    }
+  }
+}
+
+// Returns what the overlay should draw.
+function buildField(t) {
+  bx.fill(0);
+  by.fill(EARTH);
+  const marks = [];
+  if (scene === 'a') {
+    const x = 0.30 + 0.06 * Math.sin(t * 0.31), y = 0.20 + 0.035 * Math.sin(t * 0.47);
+    addWire(x, y, 12);
+    marks.push({ kind: 'wire', x, y, out: true });
+  } else if (scene === 'b') {
+    const cx = 0.30 + 0.05 * Math.sin(t * 0.29), cy = 0.20 + 0.03 * Math.cos(t * 0.37);
+    const ang = 0.35 + 0.5 * Math.sin(t * 0.21);
+    const half = 0.045, ux = Math.cos(ang), uy = Math.sin(ang);
+    const p = 1.2 / (2 * half);                 // dipole moment 1.2 A m^2
+    addPole(cx + ux * half, cy + uy * half, p);
+    addPole(cx - ux * half, cy - uy * half, -p);
+    marks.push({ kind: 'magnet', x: cx, y: cy, ang, half });
+  } else {
+    const cx = 0.30 + 0.05 * Math.sin(t * 0.27), cy = 0.20 + 0.03 * Math.sin(t * 0.41);
+    const sep = 0.055;
+    addWire(cx - sep, cy, 15);
+    addWire(cx + sep, cy, -15);
+    marks.push({ kind: 'wire', x: cx - sep, y: cy, out: true });
+    marks.push({ kind: 'wire', x: cx + sep, y: cy, out: false });
+  }
+  return marks;
+}
+
+function drawOverlay(marks) {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = over.clientWidth, h = over.clientHeight;
+  if (over.width !== Math.round(w * dpr) || over.height !== Math.round(h * dpr)) {
+    over.width = Math.round(w * dpr);
+    over.height = Math.round(h * dpr);
+  }
+  const c = over.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  if (!overlay) return;
+  const s = w / W;
+  for (const m of marks) {
+    const px = m.x * s, py = h - m.y * s;
+    if (m.kind === 'wire') {
+      c.beginPath(); c.arc(px, py, 7, 0, 7);
+      c.fillStyle = '#b87333'; c.fill();
+      c.lineWidth = 1.5; c.strokeStyle = '#5a3312'; c.stroke();
+      c.fillStyle = '#2a160a';
+      if (m.out) { c.beginPath(); c.arc(px, py, 2, 0, 7); c.fill(); }
+      else { c.fillRect(px - 4, py - 0.75, 8, 1.5); c.fillRect(px - 0.75, py - 4, 1.5, 8); }
+    } else {
+      c.save();
+      c.translate(px, py); c.rotate(-m.ang);
+      const L = m.half * s, t = 9;
+      c.fillStyle = '#7d3028'; c.fillRect(0, -t, L, 2 * t);
+      c.fillStyle = '#3c4a57'; c.fillRect(-L, -t, L, 2 * t);
+      c.lineWidth = 1; c.strokeStyle = '#17110c'; c.strokeRect(-L, -t, 2 * L, 2 * t);
+      c.restore();
+    }
+  }
+}
+
+addEventListener('keydown', (e) => {
+  const k = { 1: 'a', 2: 'b', 3: 'c', a: 'a', b: 'b', c: 'c' }[e.key];
+  if (k) scene = k;
+  if (e.key === ' ') paused = !paused;
+  if (e.key === 'o') overlay = !overlay;
+});
+
+let t = frozen ?? 0, last = performance.now(), ema = 0;
+function frame(now) {
+  if (frozen === null && !paused) t += Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const t0 = performance.now();
+  const marks = buildField(t);
+  filings.setField(bx, by, COLS, ROWS);
+  filings.render(frozen === null ? now / 1000 : frozen);
+  ema += ((performance.now() - t0) - ema) * 0.05;
+  drawOverlay(marks);
+  hud.textContent = `scene ${scene}  t=${t.toFixed(1)}s  ${canvas.width}x${canvas.height}`
+    + `  cpu ${ema.toFixed(2)} ms${filings.webgl ? '' : '  (no WebGL2: fallback)'}`
+    + `\n1/2/3 scene   space pause   o overlay`;
+  requestAnimationFrame(frame);
+}
+
+// ?bench=1: time N forced redraws with a changing field (GPU work included,
+// by reading one pixel back each frame) and report in the title and HUD.
+async function bench() {
+  const gl = canvas.getContext('webgl2');
+  const px = new Uint8Array(4);
+  const run = (n, change) => {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      if (change) { buildField(i * 0.05); filings.setField(bx, by, COLS, ROWS); }
+      filings.render(i * 10);       // big time steps: no settling, full redraw
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    return (performance.now() - t0) / n;
+  };
+  buildField(0); filings.setField(bx, by, COLS, ROWS);
+  run(10, true);
+  const moving = run(60, true), still = run(60, false);
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const who = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const msg = `bench scene ${scene} ${canvas.width}x${canvas.height}: changing field ${moving.toFixed(2)} ms/frame, `
+    + `static ${still.toFixed(2)} ms/frame | ${who}`;
+  document.title = msg;
+  hud.textContent = msg;
+  console.log(msg);
+}
+
+if (q.get('bench') === '1' && filings.webgl) requestAnimationFrame(() => bench());
+else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
